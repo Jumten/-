@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Stardust Spiral Christmas Tree</title>
+    <style>
+        body { 
+            margin: 0; 
+            overflow: hidden; 
+            background-color: #000000; 
+            /* 简单的暗角背景 */
+            background: radial-gradient(circle at center, #111 0%, #000 100%);
+        }
+        canvas { display: block; }
+        #title {
+            position: absolute;
+            bottom: 30px;
+            width: 100%;
+            text-align: center;
+            color: rgba(255, 255, 255, 0.5);
+            font-family: 'Times New Roman', serif;
+            font-style: italic;
+            font-size: 14px;
+            letter-spacing: 2px;
+            pointer-events: none;
+        }
+    </style>
+</head>
+<body>
+
+<div id="title">Stardust Spiral · 虚空中的圣诞树</div>
+
+<!-- 引入 Three.js -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+
+<script>
+    // --- 场景设置 ---
+    const scene = new THREE.Scene();
+    // 添加一点环境雾，让远处的粒子隐没在黑暗中
+    scene.fog = new THREE.FogExp2(0x000000, 0.002);
+
+    const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 1000);
+    // 相机位置稍低，仰视视角，增加宏伟感
+    camera.position.set(0, -20, 100);
+    camera.lookAt(0, 10, 0);
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setPixelRatio(window.devicePixelRatio); // 保证高分屏清晰度
+    document.body.appendChild(renderer.domElement);
+
+    // --- 粒子纹理生成 (极柔和的光点) ---
+    function createSoftGlowTexture() {
+        const canvas = document.createElement('canvas');
+        canvas.width = 64; canvas.height = 64;
+        const ctx = canvas.getContext('2d');
+        const gradient = ctx.createRadialGradient(32, 32, 0, 32, 32, 32);
+        // 核心极亮
+        gradient.addColorStop(0, 'rgba(255,255,255, 1)'); 
+        // 中间快速衰减
+        gradient.addColorStop(0.2, 'rgba(255,255,255, 0.5)'); 
+        gradient.addColorStop(0.5, 'rgba(255,255,255, 0.1)'); 
+        gradient.addColorStop(1, 'rgba(0,0,0, 0)');
+        ctx.fillStyle = gradient;
+        ctx.fillRect(0, 0, 64, 64);
+        const texture = new THREE.Texture(canvas);
+        texture.needsUpdate = true;
+        return texture;
+    }
+
+    // --- 粒子系统构建 ---
+    const PARTICLE_COUNT = 100000; // 10万颗粒子
+    const geometry = new THREE.BufferGeometry();
+    const positions = new Float32Array(PARTICLE_COUNT * 3);
+    const colors = new Float32Array(PARTICLE_COUNT * 3);
+    const sizes = new Float32Array(PARTICLE_COUNT); // 每个粒子大小不同，制造闪烁感
+
+    const colorInside = new THREE.Color(0xffddaa); // 香槟金 (内部)
+    const colorOutside = new THREE.Color(0x00ff88); // 极光绿 (外部)
+    const tempColor = new THREE.Color();
+
+    for (let i = 0; i < PARTICLE_COUNT; i++) {
+        // 1. 高度分布 (-60 到 60)
+        const h = Math.random(); 
+        const y = h * 130 - 60;
+
+        // 2. 螺旋半径逻辑
+        // 基础圆锥半径，随高度减小
+        let baseRadius = 45 * (1 - Math.pow(h, 0.8)); 
+        
+        // 3. 关键：模糊边缘算法
+        // 使用随机数制造体积感，不仅仅是表面
+        // Math.random() * Math.random() * Math.random() 让点更聚集在中心，边缘稀疏
+        const spread = (Math.random() - 0.5) * 30 * (1 - h * 0.5); 
+        const r = baseRadius + spread;
+
+        // 4. 螺旋角度
+        // 随高度增加，旋转圈数增加 (打造盘旋上升感)
+        const spiralLoops = 12.0; 
+        const angleOffset = Math.random() * 0.5; // 小幅随机偏移，打散线条
+        const angle = h * Math.PI * 2 * spiralLoops + angleOffset;
+
+        const x = Math.cos(angle) * r;
+        const z = Math.sin(angle) * r;
+
+        positions[i * 3] = x;
+        positions[i * 3 + 1] = y;
+        positions[i * 3 + 2] = z;
+
+        // 5. 色彩混合逻辑
+        // 计算该点距离中心轴的距离比率
+        const distFromCenter = Math.abs(spread) / 15; // 归一化大概范围
+        
+        // 越靠近中心越金/白，越向外越绿/透
+        // 稍微加一点随机噪点
+        const mixRatio = Math.min(1, distFromCenter + Math.random()*0.2);
+        
+        tempColor.lerpColors(colorInside, colorOutside, mixRatio);
+        
+        // 顶部星星附近的粒子更亮白
+        if(h > 0.98) {
+            tempColor.setHex(0xffffff);
+        }
+
+        colors[i * 3] = tempColor.r;
+        colors[i * 3 + 1] = tempColor.g;
+        colors[i * 3 + 2] = tempColor.b;
+
+        // 6. 随机大小
+        sizes[i] = Math.random() * 1.5;
+    }
+
+    geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+    geometry.setAttribute('size', new THREE.BufferAttribute(sizes, 1));
+
+    // 材质设置
+    const material = new THREE.PointsMaterial({
+        size: 0.6, // 极小的基础尺寸
+        map: createSoftGlowTexture(),
+        vertexColors: true,
+        blending: THREE.AdditiveBlending, // 关键：光叠加模式
+        depthWrite: false, // 不遮挡后方粒子
+        transparent: true,
+        opacity: 0.6 // 半透明
+    });
+
+    const particles = new THREE.Points(geometry, material);
+    scene.add(particles);
+
+    // --- 顶部星光装饰 ---
+    // 添加一个稍微大一点的光晕在顶部
+    const topLightGeo = new THREE.BufferGeometry();
+    topLightGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array([0, 70, 0]), 3));
+    const topLightMat = new THREE.PointsMaterial({
+        size: 20,
+        map: createSoftGlowTexture(),
+        color: 0xffffee,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        transparent: true,
+        opacity: 0.9
+    });
+    const topStar = new THREE.Points(topLightGeo, topLightMat);
+    scene.add(topStar);
+
+
+    // --- 动画循环 ---
+    const clock = new THREE.Clock();
+
+    function animate() {
+        requestAnimationFrame(animate);
+
+        const time = clock.getElapsedTime();
+
+        // 1. 整体旋转 (模拟螺旋上升的视觉错觉)
+        particles.rotation.y = -time * 0.2; // 负值让螺旋看起来是向上的
+
+        // 2. 呼吸效果 (缓慢的缩放)
+        const breathe = 1 + Math.sin(time * 0.5) * 0.03;
+        particles.scale.set(breathe, breathe, breathe);
+
+        // 3. 顶部星星的脉冲
+        topStar.scale.setScalar(1 + Math.sin(time * 3) * 0.2);
+
+        // 4. 相机缓慢浮动
+        camera.position.y = -20 + Math.sin(time * 0.3) * 5;
+        camera.lookAt(0, 10 + Math.sin(time * 0.2)*2, 0);
+
+        renderer.render(scene, camera);
+    }
+
+    // --- 窗口适配 ---
+    window.addEventListener('resize', () => {
+        camera.aspect = window.innerWidth / window.innerHeight;
+        camera.updateProjectionMatrix();
+        renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    animate();
+
+</script>
+</body>
+</html>
